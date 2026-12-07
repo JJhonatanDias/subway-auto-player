@@ -3,6 +3,7 @@ package com.autoplayer.subway
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Handler
@@ -14,28 +15,61 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.autoplayer.subway.capture.CapturaEstado
 import com.autoplayer.subway.capture.ScreenCaptureService
+import com.autoplayer.subway.capture.SolicitacaoFrame
 import com.autoplayer.subway.controller.ControleEstado
 import com.autoplayer.subway.controller.ControleGestosService
 import com.autoplayer.subway.controller.Gesto
+import com.autoplayer.subway.vision.AnalisadorVisual
+import com.autoplayer.subway.vision.GaleriaImagens
 
 class MainActivity : Activity() {
 
     private val codigoPedido = 100
+    private val codigoGaleria = 101
     private val handler = Handler(Looper.getMainLooper())
 
     private lateinit var textoStatusCaptura: TextView
     private lateinit var textoStatusGestos: TextView
+    private lateinit var textoStatusVisao: TextView
     private lateinit var botaoIniciar: Button
     private lateinit var botaoParar: Button
     private lateinit var imagemPrevia: ImageView
+    private lateinit var imagemAnalise: ImageView
+
+    private var tentativasFrame = 0
 
     private val atualizador = object : Runnable {
         override fun run() {
             atualizarTela()
             handler.postDelayed(this, 500)
         }
+    }
+
+    private val tarefaBuscarFrame = object : Runnable {
+        override fun run() {
+            val frame = SolicitacaoFrame.retirar()
+            if (frame != null) {
+                tratarFrame(frame)
+                return
+            }
+            tentativasFrame = tentativasFrame + 1
+            if (tentativasFrame >= 15) {
+                SolicitacaoFrame.cancelar()
+                textoStatusVisao.text =
+                    "Nenhum frame chegou. A tela estava parada? Tente de novo."
+            } else {
+                handler.postDelayed(this, 200)
+            }
+        }
+    }
+
+    private val tarefaPedirFrame = Runnable {
+        tentativasFrame = 0
+        SolicitacaoFrame.pedir()
+        handler.postDelayed(tarefaBuscarFrame, 200)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +81,7 @@ class MainActivity : Activity() {
         layout.setPadding(48, 96, 48, 48)
         raiz.addView(layout)
 
-        criarTexto(layout, "Subway Auto Player - versão 0.3", 20f)
+        criarTexto(layout, "Subway Auto Player - versão 0.4", 20f)
 
         criarTexto(layout, "\nCAPTURA DE TELA", 16f)
         textoStatusCaptura = criarTexto(layout, "", 16f)
@@ -85,6 +119,20 @@ class MainActivity : Activity() {
             ControleGestosService.interromper()
         }
 
+        criarTexto(layout, "\nVISÃO (Etapa A)", 16f)
+        textoStatusVisao = criarTexto(layout, "Nenhuma imagem analisada ainda.", 14f)
+        criarBotao(layout, "Salvar frame (em 5s)") { salvarFrameEm5s() }
+        criarBotao(layout, "Analisar imagem da galeria") { escolherImagem() }
+        imagemAnalise = ImageView(this)
+        imagemAnalise.adjustViewBounds = true
+        layout.addView(
+            imagemAnalise,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
         setContentView(raiz)
         atualizarTela()
     }
@@ -115,14 +163,75 @@ class MainActivity : Activity() {
         handler.removeCallbacks(atualizador)
     }
 
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        SolicitacaoFrame.cancelar()
+        super.onDestroy()
+    }
+
     private fun pedirCaptura() {
         val gerente = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         startActivityForResult(gerente.createScreenCaptureIntent(), codigoPedido)
     }
 
+    private fun salvarFrameEm5s() {
+        if (!CapturaEstado.ativa) {
+            textoStatusVisao.text = "Inicie a captura de tela primeiro (Iniciar captura)."
+            return
+        }
+        handler.removeCallbacks(tarefaPedirFrame)
+        handler.removeCallbacks(tarefaBuscarFrame)
+        textoStatusVisao.text = "Salvando um frame em 5 segundos. Abra o jogo agora."
+        handler.postDelayed(tarefaPedirFrame, 5000)
+    }
+
+    private fun escolherImagem() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        intent.addCategory(Intent.CATEGORY_OPENABLE)
+        intent.type = "image/*"
+        startActivityForResult(intent, codigoGaleria)
+    }
+
+    private fun mostrarAnalise(origem: Bitmap): String {
+        val resultado = AnalisadorVisual.analisarEtapaA(origem)
+        imagemAnalise.setImageBitmap(resultado.imagemMarcada)
+        return resultado.resumo
+    }
+
+    private fun tratarFrame(frame: Bitmap) {
+        val nome = GaleriaImagens.salvarPng(this, frame, "frame")
+        val resumo = mostrarAnalise(frame)
+        frame.recycle()
+
+        val situacao = if (nome != null) {
+            "Frame salvo em Pictures/SubwayAutoPlayer/$nome"
+        } else {
+            "ERRO: não foi possível salvar o frame na galeria"
+        }
+        textoStatusVisao.text = situacao + "\n" + resumo
+        val aviso = if (nome != null) "Frame salvo" else "Erro ao salvar o frame"
+        Toast.makeText(this, aviso, Toast.LENGTH_SHORT).show()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == codigoGaleria) {
+            val uri = data?.data
+            if (resultCode == RESULT_OK && uri != null) {
+                val bitmap = GaleriaImagens.carregar(this, uri)
+                if (bitmap == null) {
+                    textoStatusVisao.text = "ERRO: não foi possível abrir a imagem escolhida."
+                    return
+                }
+                val resumo = mostrarAnalise(bitmap)
+                textoStatusVisao.text = "Imagem da galeria analisada.\n" + resumo
+                bitmap.recycle()
+            }
+            return
+        }
+
         if (requestCode != codigoPedido) return
 
         if (resultCode == RESULT_OK && data != null) {
