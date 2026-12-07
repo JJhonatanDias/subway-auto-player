@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="descricao_servico_gestos">Permite que o Subway Auto Player execute gestos de deslizar na tela para testar o controle do personagem.</string>
+</resources>
