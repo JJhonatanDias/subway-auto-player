@@ -137,7 +137,8 @@ class ScreenCaptureService : Service() {
         if (imagem == null) return
 
         try {
-            CapturaEstado.registrarFrame(imagem.width, imagem.height)            SolicitacaoFrame.atender(imagem)
+            CapturaEstado.registrarFrame(imagem.width, imagem.height)
+            SolicitacaoFrame.atender(imagem)
 
             val agora = SystemClock.elapsedRealtime()
             if (agora - ultimaMiniatura >= 500) {
