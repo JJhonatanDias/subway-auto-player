@@ -24,6 +24,7 @@ import com.autoplayer.subway.controller.ControleGestosService
 import com.autoplayer.subway.controller.Gesto
 import com.autoplayer.subway.vision.AnalisadorVisual
 import com.autoplayer.subway.vision.GaleriaImagens
+import com.autoplayer.subway.vision.GeometriaFaixas
 
 class MainActivity : Activity() {
 
@@ -40,6 +41,9 @@ class MainActivity : Activity() {
     private lateinit var imagemAnalise: ImageView
 
     private var tentativasFrame = 0
+    private var baseReduzida: Bitmap? = null
+    private var resumoBase: String = ""
+    private var deslocamentoAtual: Float = 0f
 
     private val atualizador = object : Runnable {
         override fun run() {
@@ -81,7 +85,7 @@ class MainActivity : Activity() {
         layout.setPadding(48, 96, 48, 48)
         raiz.addView(layout)
 
-        criarTexto(layout, "Subway Auto Player - versão 0.4", 20f)
+        criarTexto(layout, "Subway Auto Player - versão 0.5", 20f)
 
         criarTexto(layout, "\nCAPTURA DE TELA", 16f)
         textoStatusCaptura = criarTexto(layout, "", 16f)
@@ -123,6 +127,15 @@ class MainActivity : Activity() {
         textoStatusVisao = criarTexto(layout, "Nenhuma imagem analisada ainda.", 14f)
         criarBotao(layout, "Salvar frame (em 5s)") { salvarFrameEm5s() }
         criarBotao(layout, "Analisar imagem da galeria") { escolherImagem() }
+
+        criarTexto(layout, "Em que faixa o jogador está nesta imagem?", 14f)
+        val linhaCamera = LinearLayout(this)
+        linhaCamera.orientation = LinearLayout.HORIZONTAL
+        criarBotaoCamera(linhaCamera, "ESQUERDA", GeometriaFaixas.DESLOC_JOGADOR_ESQUERDA)
+        criarBotaoCamera(linhaCamera, "CENTRO", 0f)
+        criarBotaoCamera(linhaCamera, "DIREITA", GeometriaFaixas.DESLOC_JOGADOR_DIREITA)
+        layout.addView(linhaCamera)
+
         imagemAnalise = ImageView(this)
         imagemAnalise.adjustViewBounds = true
         layout.addView(
@@ -151,6 +164,17 @@ class MainActivity : Activity() {
         botao.setOnClickListener { acao() }
         layout.addView(botao)
         return botao
+    }
+
+    private fun criarBotaoCamera(linha: LinearLayout, texto: String, deslocamento: Float) {
+        val botao = Button(this)
+        botao.text = texto
+        botao.textSize = 12f
+        botao.setOnClickListener { redesenhar(deslocamento) }
+        linha.addView(
+            botao,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
     }
 
     override fun onResume() {
@@ -193,9 +217,23 @@ class MainActivity : Activity() {
     }
 
     private fun mostrarAnalise(origem: Bitmap): String {
-        val resultado = AnalisadorVisual.analisarEtapaA(origem)
+        val resultado = AnalisadorVisual.analisarEtapaA(origem, deslocamentoAtual)
+        baseReduzida?.recycle()
+        baseReduzida = resultado.baseReduzida
+        resumoBase = resultado.resumo
         imagemAnalise.setImageBitmap(resultado.imagemMarcada)
-        return resultado.resumo
+        return resumoBase + "\nCâmera: " + GeometriaFaixas.descricao(deslocamentoAtual)
+    }
+
+    private fun redesenhar(deslocamento: Float) {
+        val base = baseReduzida
+        if (base == null) {
+            textoStatusVisao.text = "Analise uma imagem primeiro."
+            return
+        }
+        deslocamentoAtual = deslocamento
+        imagemAnalise.setImageBitmap(AnalisadorVisual.redesenhar(base, deslocamento))
+        textoStatusVisao.text = resumoBase + "\nCâmera: " + GeometriaFaixas.descricao(deslocamento)
     }
 
     private fun tratarFrame(frame: Bitmap) {
