@@ -7,20 +7,26 @@ import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.autoplayer.subway.capture.CapturaEstado
 import com.autoplayer.subway.capture.ScreenCaptureService
+import com.autoplayer.subway.controller.ControleEstado
+import com.autoplayer.subway.controller.ControleGestosService
+import com.autoplayer.subway.controller.Gesto
 
 class MainActivity : Activity() {
 
     private val codigoPedido = 100
     private val handler = Handler(Looper.getMainLooper())
 
-    private lateinit var textoStatus: TextView
+    private lateinit var textoStatusCaptura: TextView
+    private lateinit var textoStatusGestos: TextView
     private lateinit var botaoIniciar: Button
     private lateinit var botaoParar: Button
     private lateinit var imagemPrevia: ImageView
@@ -35,44 +41,68 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        val raiz = ScrollView(this)
         val layout = LinearLayout(this)
         layout.orientation = LinearLayout.VERTICAL
         layout.setPadding(48, 96, 48, 48)
+        raiz.addView(layout)
 
-        val titulo = TextView(this)
-        titulo.text = "Subway Auto Player - versão 0.2"
-        titulo.textSize = 20f
-        layout.addView(titulo)
+        criarTexto(layout, "Subway Auto Player - versão 0.3", 20f)
 
-        textoStatus = TextView(this)
-        textoStatus.textSize = 16f
-        textoStatus.setPadding(0, 32, 0, 32)
-        layout.addView(textoStatus)
-
-        botaoIniciar = Button(this)
-        botaoIniciar.text = "Iniciar captura"
-        botaoIniciar.setOnClickListener { pedirCaptura() }
-        layout.addView(botaoIniciar)
-
-        botaoParar = Button(this)
-        botaoParar.text = "Parar captura"
-        botaoParar.setOnClickListener {
+        criarTexto(layout, "\nCAPTURA DE TELA", 16f)
+        textoStatusCaptura = criarTexto(layout, "", 16f)
+        botaoIniciar = criarBotao(layout, "Iniciar captura") { pedirCaptura() }
+        botaoParar = criarBotao(layout, "Parar captura") {
             stopService(Intent(this, ScreenCaptureService::class.java))
         }
-        layout.addView(botaoParar)
-
         imagemPrevia = ImageView(this)
         layout.addView(
             imagemPrevia,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            )
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 500)
         )
 
-        setContentView(layout)
+        criarTexto(layout, "\nGESTOS (teste)", 16f)
+        textoStatusGestos = criarTexto(layout, "", 16f)
+        criarBotao(layout, "Abrir configurações de acessibilidade") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        criarBotao(layout, "Testar ESQUERDA (em 4s)") {
+            ControleGestosService.testarGesto(Gesto.ESQUERDA)
+        }
+        criarBotao(layout, "Testar DIREITA (em 4s)") {
+            ControleGestosService.testarGesto(Gesto.DIREITA)
+        }
+        criarBotao(layout, "Testar PULAR - deslizar para cima (em 4s)") {
+            ControleGestosService.testarGesto(Gesto.PULAR)
+        }
+        criarBotao(layout, "Testar ABAIXAR - deslizar para baixo (em 4s)") {
+            ControleGestosService.testarGesto(Gesto.ABAIXAR)
+        }
+        criarBotao(layout, "Testar sequência dos 4 gestos (em 5s)") {
+            ControleGestosService.testarSequencia()
+        }
+        criarBotao(layout, "PARAR gestos") {
+            ControleGestosService.interromper()
+        }
+
+        setContentView(raiz)
         atualizarTela()
+    }
+
+    private fun criarTexto(layout: LinearLayout, texto: String, tamanho: Float): TextView {
+        val view = TextView(this)
+        view.text = texto
+        view.textSize = tamanho
+        layout.addView(view)
+        return view
+    }
+
+    private fun criarBotao(layout: LinearLayout, texto: String, acao: () -> Unit): Button {
+        val botao = Button(this)
+        botao.text = texto
+        botao.setOnClickListener { acao() }
+        layout.addView(botao)
+        return botao
     }
 
     override fun onResume() {
@@ -101,7 +131,7 @@ class MainActivity : Activity() {
             intent.putExtra(ScreenCaptureService.EXTRA_DADOS, data)
             startForegroundService(intent)
         } else {
-            textoStatus.text = "Autorização negada. Toque em Iniciar captura para tentar de novo."
+            textoStatusCaptura.text = "Autorização negada. Toque em Iniciar captura para tentar de novo."
         }
     }
 
@@ -112,14 +142,19 @@ class MainActivity : Activity() {
 
         if (ativa) {
             val conteudo = if (CapturaEstado.conteudoVisivel) "imagem real" else "tela preta"
-            textoStatus.text = "Captura ATIVA\n" +
+            textoStatusCaptura.text = "Captura ATIVA\n" +
                 "Frames recebidos: ${CapturaEstado.frames}\n" +
                 "Tamanho: ${CapturaEstado.largura} x ${CapturaEstado.altura}\n" +
                 "Conteúdo: $conteudo"
             imagemPrevia.setImageBitmap(CapturaEstado.miniatura)
         } else {
-            textoStatus.text = "Captura parada"
+            textoStatusCaptura.text = "Captura parada"
             imagemPrevia.setImageBitmap(null)
         }
+
+        val servico = if (ControleGestosService.estaAtivo()) "ATIVO" else "DESATIVADO"
+        textoStatusGestos.text = "Serviço de gestos: $servico\n" +
+            "Estado: ${ControleEstado.estado.name}\n" +
+            "Último resultado: ${ControleEstado.ultimoResultado}"
     }
 }
