@@ -2,7 +2,11 @@ package com.autoplayer.subway.vision
 
 import android.graphics.Bitmap
 
-class ResultadoEtapaA(val imagemMarcada: Bitmap, val resumo: String)
+class ResultadoEtapaA(
+    val imagemMarcada: Bitmap,
+    val resumo: String,
+    val baseReduzida: Bitmap
+)
 
 object PreparoImagem {
 
@@ -17,22 +21,35 @@ object PreparoImagem {
 
 object AnalisadorVisual {
 
-    fun analisarEtapaA(origem: Bitmap): ResultadoEtapaA {
+    fun rotulo(deslocamento: Float): String {
+        val situacao = if (GeometriaFaixas.validada) {
+            "FAIXAS: VALIDADAS"
+        } else {
+            "FAIXAS: CALIBRADAS - AGUARDA SUA CONFIRMAÇÃO"
+        }
+        return situacao + "\nCâmera: " + GeometriaFaixas.descricao(deslocamento)
+    }
+
+    fun redesenhar(base: Bitmap, deslocamento: Float): Bitmap {
+        return DesenhoMarcacoes.desenharReferencia(base, rotulo(deslocamento), deslocamento)
+    }
+
+    fun analisarEtapaA(origem: Bitmap, deslocamento: Float = 0f): ResultadoEtapaA {
         val normalizada = PreparoImagem.normalizar(origem)
         val tamanhoNormalizado = "${normalizada.width} x ${normalizada.height}"
         if (normalizada !== origem) normalizada.recycle()
 
+        val base = DesenhoMarcacoes.reduzir(origem)
+        val marcada = redesenhar(base, deslocamento)
+
         val situacaoGeometria = if (GeometriaFaixas.validada) {
             "validada"
         } else {
-            "PROVISÓRIA - NÃO VALIDADA"
+            "calibrada, aguardando sua confirmação"
         }
-        val rotulo = "FAIXAS: " + situacaoGeometria
-        val marcada = DesenhoMarcacoes.desenharReferencia(origem, rotulo)
-
         val resumo = "Original: ${origem.width} x ${origem.height}\n" +
             "Normalizada: $tamanhoNormalizado\n" +
             "Geometria das faixas: $situacaoGeometria"
-        return ResultadoEtapaA(marcada, resumo)
+        return ResultadoEtapaA(marcada, resumo, base)
     }
 }
